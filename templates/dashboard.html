@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>BSF Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    .topbar {
+      display:flex; align-items:center; justify-content:flex-end; gap: 12px; margin-bottom:10px;
+    }
+    .alert-bell {
+      position:relative; cursor:pointer; font-size:22px; line-height:1;
+      width:36px; height:36px; display:flex; align-items:center; justify-content:center;
+      border-radius:50%; background:#eee; transition:box-shadow .2s, background .2s;
+    }
+    .alert-bell.active { background:#ffe8e8; box-shadow:0 0 0 3px rgba(255,0,0,.15); }
+    .alert-bell .badge {
+      position:absolute; top:-6px; right:-6px; background:#e11d48; color:#fff;
+      font-size:12px; min-width:18px; height:18px; border-radius:9px; display:none;
+      align-items:center; justify-content:center; padding:0 4px; font-weight:700;
+    }
+    .alert-bell.active .badge { display:flex; }
+    .gauge-value { font-weight:700; font-size:20px; }
+    .status-normal { color: green; font-weight: bold; }
+    .status-abnormal { color: red; font-weight: bold; }
+    .status { font-size: 12px; margin: 0 0 5px; }
+    .bottom-row { display: flex; gap: 10px; }
+    .bottom-row .chart-card { flex: 2; }
+    .bottom-row .alerts-card { flex: 1; overflow-y: auto; max-height: 650px; }
+
+  </style>
+</head>
+<body>
+  <h1>BSF Monitoring Dashboard</h1>
+
+  <div class="topbar">
+    <a href="{{ url_for('bsf_monitor') }}" class="live-camera-btn">🪱 View BSF Monitoring</a>
+    <div id="alertBell" class="alert-bell" title="View alerts">
+      🔔
+      <span id="alertBadge" class="badge">0</span>
+    </div>
+  </div>
+
+  <div class="top-row">
+    <div class="card">
+      <h3>Current Larvae Count</h3>
+      <p id="totalCount">0</p>
+    </div>
+    <div class="card">
+      <h3>Abnormalities</h3>
+      <p id="abnormalities">0</p>
+    </div>
+    <div class="card">
+      <h3>System Status</h3>
+      <p id="systemStatus" class="status-normal">Normal</p>
+    </div>
+  </div>
+
+  <div class="center-row">
+    <div class="gauge-card">
+      <h3>Temperature</h3>
+      <p class="status">
+        <strong>Status:</strong> <span id="tempStatus">-</span> — Normal = 27–35°C
+      </p>
+      <canvas id="tempGauge"></canvas>
+    </div>
+    <div class="gauge-card">
+      <h3>Humidity</h3>
+      <p class="status">
+        <strong>Status:</strong> <span id="humidityStatus">-</span> — Normal = 50–70%
+      </p>
+      <canvas id="humidityGauge"></canvas>
+    </div>
+    <div class="gauge-card">
+      <h3>Soil Moisture</h3>
+      <p class="status">
+        <strong>Status:</strong> <span id="moistureStatus">-</span> — Normal = 60–80%
+      </p>
+      <canvas id="moistureGauge"></canvas>
+    </div>
+    <div class="gauge-card">
+      <h3>CO₂ (ppm)</h3>
+      <p class="status">
+        <strong>Status:</strong> <span id="co2Status">-</span> — Normal < 5000 ppm
+      </p>
+      <canvas id="co2Chart"></canvas>
+    </div>
+  </div>
+
+    <div class="bottom-row">
+        <div class="chart-card">
+            <h3>Larvae Report</h3>
+            <div class="chart-container">
+                <canvas id="larvaeChart"></canvas>
+            </div>
+        </div>
+        <div class="alerts-card">
+            <h3>Alerts</h3>
+            <div class="alerts-container">
+                <ul id="alertsList"></ul>
+            </div>
+        </div>
+    </div>
+
+  <script>
+    const fmtDate = iso => {
+        const d = new Date(iso);
+        d.setHours(d.getHours() - 8);
+        return d.toLocaleString('en-PH', {
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hour12: false
+        });
+    };
+
+//    const getGaugeColor = (type, value) => {
+//      const ranges = { temp: [27, 35], humidity: [50, 70], moisture: [60, 80], co2: [0, 5000] };
+//      const [min, max] = ranges[type];
+
+//      return (type === "co2" ? value <= max : value >= min && value <= max) ? "green" : "red";
+//    };
+
+    const getGaugeColor = (type, value) => {
+      const ranges = { temp: [27, 35], humidity: [50, 70], moisture: [60, 80], co2: [0, 5000] };
+      const [min, max] = ranges[type];
+
+      if (type === "co2") {
+        // CO₂ is normal when LESS THAN 5000 (not <=)
+        return value < max ? "green" : "red";
+      } else {
+        // For others, normal when between min and max (inclusive)
+        return value >= min && value <= max ? "green" : "red";
+      }
+    };
+
+    const centerTextPlugin = {
+      id: 'centerText',
+      afterDraw(chart, args, opts) {
+        const {ctx} = chart;
+        if (!opts || typeof opts.getText !== 'function') return;
+        const {valueText, unitText} = opts.getText();
+        const meta = chart.getDatasetMeta(0).data[0];
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '700 22px Arial';
+        ctx.fillText(valueText, meta.x, meta.y);
+        ctx.font = '12px Arial';
+        ctx.fillText(unitText, meta.x, meta.y + 18);
+        ctx.restore();
+      }
+    };
+    Chart.register(centerTextPlugin);
+
+    let tempGauge, humidityGauge, moistureGauge, co2Chart, larvaeChart;
+    let latest = { temp: 0, hum: 0, moist: 0, co2: 0 };
+
+    const makeGauge = (canvas, type, unit) => new Chart(canvas, {
+      type: 'doughnut',
+      data: { datasets: [{ data: [0, 100], borderWidth: 0, backgroundColor: ['green', '#e5e5e5'] }] },
+      options: {
+        cutout: '75%',
+        plugins: {
+          legend: { display: false },
+          tooltip: { enabled: false },
+          centerText: {
+            getText: () => {
+              let v = latest[type === 'temp' ? 'temp' : type === 'humidity' ? 'hum' : type === 'moisture' ? 'moist' : 'co2'];
+              return { valueText: `${Math.floor(v)}`, unitText: unit };
+            }
+          }
+        }
+      }
+    });
+
+    const initCharts = () => {
+      tempGauge = makeGauge(document.getElementById('tempGauge'), 'temp', '°C');
+      humidityGauge = makeGauge(document.getElementById('humidityGauge'), 'humidity', '%');
+      moistureGauge = makeGauge(document.getElementById('moistureGauge'), 'moisture', '%');
+      co2Chart = new Chart(document.getElementById('co2Chart'), { type: 'line', data: { labels: [], datasets: [{ label: 'CO₂ ppm', data: [] }] } });
+      // Larvae Chart - FIXED for container height
+        larvaeChart = new Chart(document.getElementById('larvaeChart'), {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Current Count',
+                    data: []
+                }]
+            },
+        });
+    };
+
+    const updateGaugeStatuses = () => {
+      const setStatus = (id, isNormal) => {
+        document.getElementById(id).textContent = isNormal ? "Normal" : "Abnormal";
+        document.getElementById(id).className = isNormal ? "status-normal" : "status-abnormal";
+      };
+      setStatus("tempStatus", latest.temp >= 27 && latest.temp <= 35);
+      setStatus("humidityStatus", latest.hum >= 50 && latest.hum <= 70);
+      setStatus("moistureStatus", latest.moist >= 60 && latest.moist <= 80);
+      setStatus("co2Status", latest.co2 < 5000);
+    };
+
+    const fetchData = async () => {
+      const res = await fetch("/data");
+      const data = await res.json();
+      let alerts = [...(data.alerts || [])];
+      const s0 = (data.sensor_data || [])[0] || {};
+
+      latest.temp = Number(s0.temperature) || 0;
+      latest.hum = Number(s0.humidity) || 0;
+      latest.moist = Number(s0.soil_moisture) || 0;
+      latest.co2 = Number(s0.gas_ppm) || 0;
+
+      const abnormalSensors = [
+        !(latest.temp >= 27 && latest.temp <= 35),
+        !(latest.hum >= 50 && latest.hum <= 70),
+        !(latest.moist >= 60 && latest.moist <= 80),
+        !(latest.co2 < 5000)
+      ].filter(Boolean).length;
+
+      document.getElementById("totalCount").textContent = data.current_count ?? 0;
+      document.getElementById("abnormalities").textContent = alerts.length + abnormalSensors;
+      const statusElem = document.getElementById("systemStatus");
+      statusElem.textContent = (alerts.length + abnormalSensors) > 0 ? "Abnormal" : "Normal";
+      statusElem.className = (alerts.length + abnormalSensors) > 0 ? "status-abnormal" : "status-normal";
+
+      const tg = Math.max(0, Math.min(100, latest.temp));
+      const hg = Math.max(0, Math.min(100, latest.hum));
+      const mg = Math.max(0, Math.min(100, latest.moist));
+
+      tempGauge.data.datasets[0].data = [tg, 100 - tg];
+      tempGauge.data.datasets[0].backgroundColor = [getGaugeColor('temp', latest.temp), '#e5e5e5'];
+      humidityGauge.data.datasets[0].data = [hg, 100 - hg];
+      humidityGauge.data.datasets[0].backgroundColor = [getGaugeColor('humidity', latest.hum), '#e5e5e5'];
+      moistureGauge.data.datasets[0].data = [mg, 100 - mg];
+      moistureGauge.data.datasets[0].backgroundColor = [getGaugeColor('moisture', latest.moist), '#e5e5e5'];
+
+      tempGauge.update();
+      humidityGauge.update();
+      moistureGauge.update();
+
+      co2Chart.data.labels = (data.sensor_data || []).map(r => fmtDate(r.recorded_at)).reverse();
+      co2Chart.data.datasets[0].data = (data.sensor_data || []).map(r => r.gas_ppm).reverse();
+      co2Chart.update();
+
+      larvaeChart.data.labels = (data.larvae_report || []).map(r => fmtDate(r.recorded_at));
+      larvaeChart.data.datasets[0].data = (data.larvae_report || []).map(r => r.last_count);
+      larvaeChart.update();
+
+      const alertList = document.getElementById("alertsList");
+      if (alerts.length) {
+        alertList.innerHTML = alerts.map((a, idx) =>
+          `<li>${fmtDate(a.created_at)} - ${a.message}
+            <button class="mark-read-btn" onclick="markAlertRead(${idx})">Mark as Read</button>
+          </li>`).join('');
+      } else {
+        alertList.innerHTML = "<li>No alerts</li>";
+      }
+
+      const alertBell = document.getElementById("alertBell");
+      const alertBadge = document.getElementById("alertBadge");
+      if (alerts.length + abnormalSensors > 0) {
+        alertBell.classList.add("active");
+        alertBadge.textContent = alerts.length + abnormalSensors;
+      } else {
+        alertBell.classList.remove("active");
+        alertBadge.textContent = "0";
+      }
+
+      window.currentAlerts = alerts;
+      updateGaugeStatuses();
+    };
+
+    async function markAlertRead(index) {
+      if (window.currentAlerts) {
+        const alert = window.currentAlerts[index];
+
+        // You need alert_id from the backend
+        const alertId = alert.alert_id;
+
+        try {
+          await fetch(`/mark-read/${alertId}`, { method: "POST" });
+
+          // remove from frontend list
+          window.currentAlerts.splice(index, 1);
+          renderAlerts();
+        } catch (err) {
+          console.error("❌ Failed to mark alert as read:", err);
+        }
+      }
+    }
+
+    function renderAlerts() {
+      const alertList = document.getElementById("alertsList");
+      if (window.currentAlerts.length) {
+        alertList.innerHTML = window.currentAlerts.map((a, idx) =>
+          `<li>${fmtDate(a.created_at)} - ${a.message}
+            <button class="mark-read-btn" onclick="markAlertRead(${idx})">Mark as Read</button>
+          </li>`).join('');
+      } else {
+        alertList.innerHTML = "<li>No alerts</li>";
+      }
+      const alertBell = document.getElementById("alertBell");
+      const alertBadge = document.getElementById("alertBadge");
+      alertBadge.textContent = window.currentAlerts.length;
+      alertBell.classList.toggle("active", window.currentAlerts.length > 0);
+    }
+
+
+    document.getElementById('alertBell').addEventListener('click', () => {
+      document.querySelector('.alerts-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    initCharts();
+    fetchData();
+    setInterval(fetchData, 5000); // 5 min pang sensor update
+  </script>
+</body>
+</html>

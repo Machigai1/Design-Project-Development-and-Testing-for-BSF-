@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>BSF Survivability Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: "Segoe UI", sans-serif; background: #f4f6f9; margin:0; padding:0; }
+        .container { width: 95%; max-width: 1200px; margin: 20px auto; padding: 20px; background: white; border-radius: 12px; box-shadow: 0px 4px 12px rgba(0,0,0,0.1);}
+        h1 { text-align: center; color: #2c3e50; }
+        .back-btn {
+            display: inline-block;
+            margin-bottom: 20px;
+            padding: 10px 18px;
+            background: #3498db;
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .back-btn:hover { background: #2980b9; }
+        .info { display: flex; justify-content: space-around; margin-bottom: 20px; flex-wrap: wrap; }
+        .card { background: #ecf0f1; padding: 15px; border-radius: 8px; width: 22%; text-align: center; font-weight: bold; margin: 5px; min-width: 200px; }
+        .chart-container { position: relative; height: 500px; width: 100%; }
+        .ideal-conditions { background: #d4edda; border-left: 4px solid #28a745; padding: 15px; margin: 20px 0; border-radius: 4px; }
+        .prediction-message { background: #d1ecf1; border-left: 4px solid #17a2b8; padding: 15px; margin: 20px 0; border-radius: 4px; font-size: 18px; text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <a href="{{ url_for('dashboard') }}" class="back-btn">⬅ Back to Dashboard</a>
+
+        <h1>🐛 BSF Survivability Monitor</h1>
+
+        <div class="prediction-message">
+            📊 {{ prediction_message }}
+        </div>
+
+        <div class="ideal-conditions">
+            <h3>🎯 Ideal Environmental Conditions</h3>
+            <div class="info">
+                <div class="card">🌡 Temperature: 27-35°C</div>
+                <div class="card">💧 Humidity: 50-70%</div>
+                <div class="card">🌫 Gas: < 5000 ppm</div>
+                <div class="card">🪱 Soil Moisture: 60-80%</div>
+            </div>
+        </div>
+
+        <div class="info">
+            <div class="card" style="background: #e3f2fd;">🌡 Current Temp: {{ current_conditions.temperature }}°C</div>
+            <div class="card" style="background: #e3f2fd;">💧 Current Humidity: {{ current_conditions.humidity }}%</div>
+            <div class="card" style="background: #e3f2fd;">🌫 Current Gas: {{ current_conditions.gas_ppm }} ppm</div>
+            <div class="card" style="background: #e3f2fd;">🪱 Current Soil: {{ current_conditions.soil_moisture }}%</div>
+        </div>
+
+        <div class="chart-container">
+            <canvas id="survivalChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const ctx = document.getElementById('survivalChart').getContext('2d');
+
+        // Parse data from Flask
+        const times = JSON.parse('{{ times | tojson | safe }}');
+        const survivalHistory = JSON.parse('{{ survival_history | tojson | safe }}');
+        const forecastLabels = JSON.parse('{{ forecast_labels | tojson | safe }}');
+        const forecast = JSON.parse('{{ forecast | tojson | safe }}');
+
+        // Create the chart
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [...times, ...forecastLabels],
+                datasets: [
+                    {
+                        label: 'Historical Survivability (%)',
+                        data: [...survivalHistory, ...Array(forecastLabels.length).fill(null)],
+                        borderColor: '#27ae60',
+                        backgroundColor: 'rgba(39,174,96,0.2)',
+                        tension: 0.3,
+                        fill: true,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#27ae60',
+                        borderWidth: 2
+                    },
+                    {
+                        label: '7-Day Forecast (%)',
+                        data: [...Array(times.length).fill(null), ...forecast],
+                        borderColor: '#2980b9',
+                        backgroundColor: 'rgba(41,128,185,0.1)',
+                        tension: 0.3,
+                        borderDash: [6,6],
+                        fill: true,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#2980b9',
+                        borderWidth: 2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: {
+                            font: { size: 14 }
+                        }
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        title: {
+                            display: true,
+                            text: 'Survival Rate (%)',
+                            font: { size: 14, weight: 'bold' }
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Timeline',
+                            font: { size: 14, weight: 'bold' }
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    }
+                },
+                interaction: {
+                    intersect: false,
+                    mode: 'nearest'
+                }
+            }
+        });
+    </script>
+</body>
+</html>

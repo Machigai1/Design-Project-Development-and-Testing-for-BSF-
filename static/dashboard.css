@@ -1,0 +1,92 @@
+body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+}
+
+h1 {
+    text-align: center;
+}
+
+.top-row, .center-row, .bottom-row {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 20px;
+}
+
+.card, .gauge-card, .chart-card, .alerts-card {
+    background: #f4f4f4;
+    padding: 15px;
+    border-radius: 10px;
+    flex: 1;
+    text-align: center;
+}
+
+.status-normal {
+    color: green;
+    font-weight: bold;
+}
+
+.status-abnormal {
+    color: red;
+    font-weight: bold;
+}
+
+ul {
+    list-style: none;
+    padding: 0;
+}
+
+ul li {
+    padding: 5px 0;
+    border-bottom: 1px solid #ccc;
+}
+.alert-banner {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    background: red;
+    color: white;
+    font-weight: bold;
+    text-align: center;
+    padding: 10px;
+    z-index: 9999;
+    cursor: pointer;
+    animation: flash 1s infinite alternate;
+}
+
+@keyframes flash {
+    0% { background-color: red; }
+    100% { background-color: darkred; }
+}
+
+.button-container {
+    text-align: right;
+    margin-bottom: 10px;
+}
+
+.live-camera-btn {
+    display: inline-block;
+    padding: 8px 15px;
+    background-color: #007bff;
+    color: white;
+    text-decoration: none;
+    border-radius: 6px;
+    font-weight: bold;
+    transition: background-color 0.3s ease;
+}
+
+.live-camera-btn:hover {
+    background-color: #0056b3;
+}
+
+.status span {
+  font-weight: bold;
+}
+.status span:contains("Normal") {
+  color: green;
+}
+.status span:contains("Abnormal") {
+  color: red;
+}
